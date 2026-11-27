@@ -1,12 +1,13 @@
 {
-  "name": "bot-figurinha",
+  "name": "meu-bot-figurinha",
   "version": "1.0.0",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
+  "scripts": {
+    "start": "node index.js"
+  },
   "dependencies": {
-    "whatsapp-web.js": "^1.26.0",
     "qrcode-terminal": "^0.12.0",
-    "sharp": "^0.33.0",
-    "@imgly/background-removal-node": "^1.4.5"
+    "sharp": "^0.34.2",
+    "whatsapp-web.js": "^1.26.0"
   }
 }
