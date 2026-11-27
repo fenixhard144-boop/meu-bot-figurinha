@@ -1,21 +1,32 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const pino = require('pino');
 const sharp = require('sharp');
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
-  const sock = makeWASocket({ auth: state, printQRInTerminal: false });
+  const sock = makeWASocket({
+    auth: state,
+    printQRInTerminal: false,
+    logger: pino({ level: 'silent' }),
+    browser: ['Ubuntu', 'Chrome', '22.04.4']
+  });
   sock.ev.on('creds.update', saveCreds);
 
-  // Se ainda não conectou, gera código de pareamento
   if (!state.creds.registered) {
-    const numero = process.env.PHONE_NUMBER; // Ex: 5579999999999
+    const numero = process.env.PHONE_NUMBER;
+    if (!numero) {
+      console.log('FALTA O PHONE_NUMBER NAS VARIABLES!');
+      return;
+    }
+    console.log('Gerando codigo para o numero: ' + numero);
     setTimeout(async () => {
       try {
         const codigo = await sock.requestPairingCode(numero);
+        console.log('==============================');
         console.log('SEU CODIGO E: ' + codigo);
-        console.log('Digite esse codigo no seu WhatsApp!');
+        console.log('==============================');
       } catch (e) { console.log('Erro codigo:', e.message); }
-    }, 3000);
+    }, 5000);
   }
 
   sock.ev.on('connection.update', (update) => {
@@ -23,7 +34,8 @@ async function start() {
     if (connection === 'open') console.log('BOT PRONTO! Manda foto com !figurinha');
     if (connection === 'close') {
       const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-      if (shouldReconnect) start();
+      console.log('Conexao fechou, tentando de novo...');
+      if (shouldReconnect) setTimeout(start, 3000);
     }
   });
 
