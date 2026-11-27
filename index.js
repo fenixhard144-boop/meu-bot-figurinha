@@ -3,7 +3,7 @@ const pino = require('pino');
 const sharp = require('sharp');
 
 // 👇👇👇 COLOCA SEU NUMERO AQUI, NO LUGAR DOS 9 👇👇👇
-const MEU_NUMERO = "5579999999999";
+const MEU_NUMERO = "5579996094126";
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
