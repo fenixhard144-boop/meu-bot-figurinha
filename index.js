@@ -1,45 +1,51 @@
-const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const sharp = require('sharp');
+const fs = require('fs');
 
-const client = new Client({
-  authStrategy: new LocalAuth(),
-  puppeteer: {
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
-  }
-});
+async function start() {
+  const { state, saveCreds } = await useMultiFileAuthState('auth');
+  const sock = makeWASocket({ auth: state, printQRInTerminal: false });
 
-client.on('qr', (qr) => {
-  console.log('ESCANEIE O QR CODE ABAIXO:');
-  qrcode.generate(qr, { small: true });
-});
+  sock.ev.on('creds.update', saveCreds);
 
-client.on('ready', () => {
-  console.log('BOT PRONTO! Mande uma foto com a legenda !figurinha');
-});
-
-client.on('message', async (msg) => {
-  try {
-    const texto = (msg.body || '').toLowerCase().trim();
-    if (texto !== '!figurinha' && texto !== '!sticker' && texto !== '!s') return;
-    if (!msg.hasMedia) {
-      msg.reply('Manda uma foto com a legenda !figurinha');
-      return;
+  sock.ev.on('connection.update', (update) => {
+    const { connection, qr, lastDisconnect } = update;
+    if (qr) {
+      console.log('ESCANEIE O QR CODE ABAIXO:');
+      qrcode.generate(qr, { small: true });
     }
-    const media = await msg.downloadMedia();
-    if (!media || !media.mimetype.startsWith('image/')) {
-      msg.reply('Precisa ser uma foto!');
-      return;
+    if (connection === 'open') console.log('BOT PRONTO! Manda foto com !figurinha');
+    if (connection === 'close') {
+      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+      if (shouldReconnect) start();
     }
-    const buffer = Buffer.from(media.data, 'base64');
-    const webpBuffer = await sharp(buffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer();
-    const sticker = new MessageMedia('image/webp', webpBuffer.toString('base64'), 'figurinha.webp');
-    await msg.reply(sticker, undefined, { sendMediaAsSticker: true });
-  } catch (e) {
-    console.log('Erro:', e.message);
-    msg.reply('Deu erro, tenta de novo com outra foto.');
-  }
-});
+  });
 
-client.initialize();
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const msg = messages[0];
+    if (!msg.message || msg.key.fromMe) return;
+    const texto = (msg.message.conversation || msg.message.extendedTextMessage?.text || '').toLowerCase().trim();
+    const caption = (msg.message.imageMessage?.caption || '').toLowerCase().trim();
+    if (texto !== '!figurinha' && caption !== '!figurinha' && texto !== '!s' && caption !== '!s') return;
+
+    const jid = msg.key.remoteJid;
+    try {
+      const imageMsg = msg.message.imageMessage;
+      if (!imageMsg) {
+        await sock.sendMessage(jid, { text: 'Manda uma foto com a legenda !figurinha' }, { quoted: msg });
+        return;
+      }
+      const stream = await sock.downloadMediaMessage(msg);
+      const buffer = Buffer.concat(stream instanceof Buffer ? [stream] : stream);
+      // Baileys novo já retorna Buffer, se for stream converte
+      const imgBuffer = Buffer.isBuffer(buffer) ? buffer : Buffer.from(await new Response(buffer).arrayBuffer());
+      const webp = await sharp(imgBuffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer();
+      await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+    } catch (e) {
+      console.log('Erro:', e.message);
+      await sock.sendMessage(jid, { text: 'Deu erro, tenta outra foto.' }, { quoted: msg });
+    }
+  });
+}
+start();
