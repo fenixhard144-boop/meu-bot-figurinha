@@ -2,6 +2,9 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = requi
 const pino = require('pino');
 const sharp = require('sharp');
 
+// 👇👇👇 COLOCA SEU NUMERO AQUI, NO LUGAR DOS 9 👇👇👇
+const MEU_NUMERO = "5579999999999";
+
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
   const sock = makeWASocket({
@@ -13,15 +16,10 @@ async function start() {
   sock.ev.on('creds.update', saveCreds);
 
   if (!state.creds.registered) {
-    const numero = process.env.PHONE_NUMBER;
-    if (!numero) {
-      console.log('FALTA O PHONE_NUMBER NAS VARIABLES!');
-      return;
-    }
-    console.log('Gerando codigo para o numero: ' + numero);
+    console.log('Gerando codigo para o numero: ' + MEU_NUMERO);
     setTimeout(async () => {
       try {
-        const codigo = await sock.requestPairingCode(numero);
+        const codigo = await sock.requestPairingCode(MEU_NUMERO);
         console.log('==============================');
         console.log('SEU CODIGO E: ' + codigo);
         console.log('==============================');
