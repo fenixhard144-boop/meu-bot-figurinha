@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = require('@whiskeysockets/baileys')
+const { default: makeWASocket, useMultiFileAuthState, downloadMediaMessage } = require('@whiskeysockets/baileys')
 const pino = require('pino')
 const fs = require('fs')
 const sharp = require('sharp')
@@ -15,7 +15,6 @@ async function start() {
 
   sock.ev.on('creds.update', saveCreds)
 
-  // PEGA CÓDIGO DE PAREAMENTO
   if (!sock.authState.creds.registered) {
     const num = process.env.NUMERO || '5579996094126'
     setTimeout(async () => {
@@ -27,15 +26,10 @@ async function start() {
   }
 
   sock.ev.on('connection.update', (u) => {
-    const { connection, lastDisconnect } = u
-    if (connection === 'open') console.log('BOT PRONTO!')
-    if (connection === 'close') {
-      console.log('Conexao fechou, tentando de novo...')
-      start()
-    }
+    if (u.connection === 'open') console.log('BOT PRONTO!')
+    if (u.connection === 'close') start()
   })
 
-  // BOAS-VINDAS NO GRUPO
   sock.ev.on('group-participants.update', async (anu) => {
     try {
       if (anu.action === 'add') {
@@ -48,31 +42,28 @@ async function start() {
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0]
-    if (!msg.message || msg.key.fromMe) return
+    if (!msg.message) return
+    // TRUQUE PRA VOCÊ USAR SOZINHA: não ignora suas mensagens
+    if (msg.key.fromMe && msg.message.stickerMessage) return
+    if (msg.key.fromMe && !msg.message.imageMessage && !msg.message.videoMessage && !msg.message.conversation?.includes('!') && !msg.message.extendedTextMessage?.text?.includes('!')) return
+
     const from = msg.key.remoteJid
-
-    // Pega texto de todo jeito, mesmo com espaço e maiúscula
     let texto = msg.message.conversation || msg.message.extendedTextMessage?.text || msg.message.imageMessage?.caption || msg.message.videoMessage?.caption || ''
-    let textoLimpo = texto.toLowerCase().replace(/\s+/g, '') // tira espaço e deixa minúsculo
+    let textoLimpo = texto.toLowerCase().replace(/\s+/g, '')
 
-    // Mensagem com mídia?
     let midia = msg.message.imageMessage || msg.message.videoMessage || msg.message.documentMessage || msg.message.viewOnceMessage?.message?.imageMessage || msg.message.viewOnceMessage?.message?.videoMessage
     let ehVideo = !!(msg.message.videoMessage || msg.message.viewOnceMessage?.message?.videoMessage)
-    let ehImagem = !!(msg.message.imageMessage || msg.message.documentMessage || msg.message.viewOnceMessage?.message?.imageMessage)
 
-    // RESPOSTA AUTOMATICA OI
     if (textoLimpo === 'oi' || textoLimpo === 'ola' || textoLimpo === 'opa') {
       await sock.sendMessage(from, { text: 'Oi! Tudo bem? 😊\nManda uma foto com *!figurinha* ou digita *!menu*' }, { quoted: msg })
       return
     }
 
-    // MENU
     if (textoLimpo === '!menu' || textoLimpo === '!ajuda' || textoLimpo === '!comandos') {
-      await sock.sendMessage(from, { text: `*🤖 MENU DO BOT*\n\n*1.* Manda foto + *!figurinha* - vira figurinha\n*2.* Manda foto + *!s* - atalho rapidinho\n*3.* Manda vídeo até 10s + *!figurinha* - figurinha animada\n*4.* *!menu* - ver esse menu\n*5.* *!oi* - falar comigo\n\nPode mandar com espaço ou maiúsculo que funciona! 😉` }, { quoted: msg })
+      await sock.sendMessage(from, { text: `*🤖 MENU DO BOT*\n\n*1.* Foto + *!figurinha* - vira figurinha\n*2.* Foto + *!s* - atalho rapidinho\n*3.* Vídeo até 15s + *!figurinha* - figurinha animada\n*4.* *!menu* - ver esse menu\n*5.* *!oi* - falar comigo` }, { quoted: msg })
       return
     }
 
-    // FIGURINHA - ACEITA TUDO
     if (textoLimpo === '!figurinha' || textoLimpo === '!s' || textoLimpo === '!sticker' || textoLimpo === '!fig') {
       if (!midia) {
         await sock.sendMessage(from, { text: 'Manda uma foto ou vídeo com a legenda *!figurinha* 😉' }, { quoted: msg })
@@ -81,25 +72,22 @@ async function start() {
       try {
         await sock.sendMessage(from, { text: 'Fazendo sua figurinha... ⏳' }, { quoted: msg })
         const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({level:'silent'}), reuploadRequest: sock.updateMediaMessage })
-
         let stickerBuffer
         if (ehVideo) {
-          // VIDEO -> figurinha animada (sem áudio, o WhatsApp não deixa áudio em figurinha)
           fs.writeFileSync('temp.mp4', buffer)
+          // AGORA ATÉ 15 SEGUNDOS!
           await new Promise((res, rej) => {
-            exec('ffmpeg -y -i temp.mp4 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2,split[a][b];[a]palettegen=reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse" -t 10 -loop 0 temp.webp', (err) => err ? rej(err) : res())
+            exec('ffmpeg -y -i temp.mp4 -vf "fps=15,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse" -t 15 -loop 0 temp.webp', (err) => err ? rej(err) : res())
           })
           stickerBuffer = fs.readFileSync('temp.webp')
         } else {
-          // FOTO -> figurinha (aceita qualquer foto, até print)
           stickerBuffer = await sharp(buffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer()
         }
-
         await sock.sendMessage(from, { sticker: stickerBuffer }, { quoted: msg })
         console.log('Figurinha enviada!')
       } catch (e) {
         console.log('ERRO FIGURINHA:', e)
-        await sock.sendMessage(from, { text: 'Deu erro, tenta com outra foto/vídeo menor que 10 segundos 😅' }, { quoted: msg })
+        await sock.sendMessage(from, { text: 'Deu erro, tenta com outro vídeo menor que 15 segundos 😅' }, { quoted: msg })
       }
     }
   })
