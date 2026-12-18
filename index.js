@@ -36,7 +36,6 @@ async function start() {
     if (connection === 'close') {
       const motivo = lastDisconnect?.error?.output?.statusCode
       console.log('Conexão fechada, motivo:', motivo)
-      // 401 = deslogou, não adianta reconectar sozinho
       if (motivo === DisconnectReason.loggedOut) {
         console.log('DESLOGADO! Apague a pasta auth e pareie de novo.')
         return
