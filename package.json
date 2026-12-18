@@ -1,11 +1,16 @@
 {
-  "name": "bot-figurinha",
+  "name": "meu-bot-figurinha",
   "version": "1.0.0",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
+  "scripts": {
+    "start": "node index.js"
+  },
   "dependencies": {
-    "@whiskeysockets/baileys": "latest",
-    "pino": "latest",
-    "sharp": "latest"
+    "@whiskeysockets/baileys": "^6.7.18",
+    "pino": "^9.3.2",
+    "sharp": "^0.34.2"
+  },
+  "engines": {
+    "node": "20.x"
   }
 }
