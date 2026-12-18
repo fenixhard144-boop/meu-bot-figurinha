@@ -1,8 +1,10 @@
-const { default: makeWASocket, useMultiFileAuthState, downloadMediaMessage } = require('@whiskeysockets/baileys')
+const { default: makeWASocket, useMultiFileAuthState, downloadMediaMessage, DisconnectReason } = require('@whiskeysockets/baileys')
 const pino = require('pino')
 const fs = require('fs')
 const sharp = require('sharp')
 const { exec } = require('child_process')
+
+let tentandoReconectar = false
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth')
@@ -26,8 +28,24 @@ async function start() {
   }
 
   sock.ev.on('connection.update', (u) => {
-    if (u.connection === 'open') console.log('BOT PRONTO!')
-    if (u.connection === 'close') start()
+    const { connection, lastDisconnect } = u
+    if (connection === 'open') {
+      console.log('BOT PRONTO!')
+      tentandoReconectar = false
+    }
+    if (connection === 'close') {
+      const motivo = lastDisconnect?.error?.output?.statusCode
+      console.log('Conexão fechada, motivo:', motivo)
+      // 401 = deslogou, não adianta reconectar sozinho
+      if (motivo === DisconnectReason.loggedOut) {
+        console.log('DESLOGADO! Apague a pasta auth e pareie de novo.')
+        return
+      }
+      if (!tentandoReconectar) {
+        tentandoReconectar = true
+        setTimeout(() => start(), 5000)
+      }
+    }
   })
 
   sock.ev.on('group-participants.update', async (anu) => {
@@ -43,7 +61,6 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0]
     if (!msg.message) return
-    // TRUQUE PRA VOCÊ USAR SOZINHA: não ignora suas mensagens
     if (msg.key.fromMe && msg.message.stickerMessage) return
     if (msg.key.fromMe && !msg.message.imageMessage && !msg.message.videoMessage && !msg.message.conversation?.includes('!') && !msg.message.extendedTextMessage?.text?.includes('!')) return
 
@@ -75,7 +92,6 @@ async function start() {
         let stickerBuffer
         if (ehVideo) {
           fs.writeFileSync('temp.mp4', buffer)
-          // AGORA ATÉ 15 SEGUNDOS!
           await new Promise((res, rej) => {
             exec('ffmpeg -y -i temp.mp4 -vf "fps=15,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse" -t 15 -loop 0 temp.webp', (err) => err ? rej(err) : res())
           })
@@ -92,4 +108,8 @@ async function start() {
     }
   })
 }
+
 start()
+
+process.on('uncaughtException', (e) => console.log('Erro não tratado:', e))
+process.on('unhandledRejection', (e) => console.log('Promise rejeitada:', e))
